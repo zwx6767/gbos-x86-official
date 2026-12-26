@@ -81,6 +81,7 @@ jobs:
           python3 - <<'PY'
           import os, boto3
           from botocore.config import Config
+          from boto3.s3.transfer import TransferConfig
 
           s3 = boto3.client(
               "s3",
@@ -92,19 +93,27 @@ jobs:
                   signature_version="s3v4",
                   s3={"addressing_style": "path"},
                   request_checksum_calculation="when_required",
+                  response_checksum_validation="when_required",
+                  retries={"max_attempts": 5, "mode": "standard"},
               ),
           )
 
           bucket = os.environ["U3_BUCKET"]
+          cfg = TransferConfig(
+              multipart_threshold=8 * 1024 * 1024,
+              multipart_chunksize=8 * 1024 * 1024,
+              max_concurrency=4,
+              use_threads=True,
+          )
 
           for name in ["gbOS86.zip", "gbOS86.zip.sha256"]:
               print(f"Uploading {name} -> s3://{bucket}/images/{name}")
-              with open(name, "rb") as f:
-                  s3.put_object(
-                      Bucket=bucket,
-                      Key=f"images/{name}",
-                      Body=f,
-                  )
+              s3.upload_file(
+                  name,
+                  bucket,
+                  f"images/{name}",
+                  Config=cfg,
+              )
 
           print("Upload complete.")
           PY
