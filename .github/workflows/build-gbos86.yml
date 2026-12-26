@@ -29,6 +29,9 @@ jobs:
           docker-images: true
           swap-storage: true
 
+      - name: Verify disk space
+        run: df -h /
+
       - name: Clone gbos-x86
         run: |
           git clone https://github.com/linuxkid473/gbos-x86.git
@@ -47,7 +50,8 @@ jobs:
       - name: Zip image and create checksum
         working-directory: gbos-x86
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq zip
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zip
           IMG=$(ls dist/*.img | head -n 1)
           echo "Zipping: $IMG"
           zip -6 -j gbOS86.zip "$IMG"
@@ -64,11 +68,6 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-      - name: Install rclone and boto3
-        run: |
-          curl https://rclone.org/install.sh | sudo bash
-          pip3 install --break-system-packages --quiet boto3
-
       - name: Upload to U3 and generate presigned URL
         working-directory: gbos-x86
         env:
@@ -78,24 +77,11 @@ jobs:
           U3_REGION: ${{ secrets.U3_REGION }}
           U3_BUCKET: ${{ secrets.U3_BUCKET }}
         run: |
-          mkdir -p ~/.config/rclone
-          cat > ~/.config/rclone/rclone.conf <<EOF
-          [u3]
-          type = s3
-          provider = Other
-          access_key_id = ${U3_ACCESS_KEY}
-          secret_access_key = ${U3_SECRET_KEY}
-          endpoint = ${U3_ENDPOINT}
-          region = ${U3_REGION}
-          force_path_style = true
-          EOF
-
-          rclone copyto gbOS86.zip "u3:${U3_BUCKET}/gbos86/gbOS86.zip" --progress
-          rclone copyto gbOS86.zip.sha256 "u3:${U3_BUCKET}/gbos86/gbOS86.zip.sha256" --progress
-
+          python3 -m pip install --break-system-packages --quiet boto3
           python3 - <<'PY'
           import os, boto3
           from botocore.config import Config
+          from boto3.s3.transfer import TransferConfig
 
           s3 = boto3.client(
               "s3",
@@ -105,11 +91,23 @@ jobs:
               region_name=os.environ["U3_REGION"],
               config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
           )
+
+          bucket = os.environ["U3_BUCKET"]
+          cfg = TransferConfig(
+              multipart_threshold=64 * 1024 * 1024,
+              multipart_chunksize=64 * 1024 * 1024,
+          )
+
+          for name in ["gbOS86.zip", "gbOS86.zip.sha256"]:
+              print(f"Uploading {name} -> s3://{bucket}/images/{name}")
+              s3.upload_file(name, bucket, f"images/{name}", Config=cfg)
+
           url = s3.generate_presigned_url(
               "get_object",
-              Params={"Bucket": os.environ["U3_BUCKET"], "Key": "gbos86/gbOS86.zip"},
+              Params={"Bucket": bucket, "Key": "images/gbOS86.zip"},
               ExpiresIn=604800,
           )
+
           print("\n=== U3 匿名下载链接（7天内有效） ===")
           print(url)
           print("==================================\n")
