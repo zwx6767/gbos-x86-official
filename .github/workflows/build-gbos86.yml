@@ -81,7 +81,6 @@ jobs:
           python3 - <<'PY'
           import os, boto3
           from botocore.config import Config
-          from botocore.exceptions import ClientError
           from boto3.s3.transfer import TransferConfig
 
           s3 = boto3.client(
@@ -100,15 +99,16 @@ jobs:
           )
 
           bucket = os.environ["U3_BUCKET"]
-          old_keys = ["images/gbOS86.zip", "images/gbOS86.zip.sha256"]
 
-          # 先删除旧文件，避免重复占用空间
-          for key in old_keys:
-              print(f"Deleting old s3://{bucket}/{key} (if exists)")
-              try:
-                  s3.delete_object(Bucket=bucket, Key=key)
-              except ClientError as e:
-                  print(f"Delete warning for {key}: {e}")
+          # 清空 images/ 这个“文件夹”下面的所有旧文件（不会碰根目录）
+          print("Cleaning up prefix images/ ...")
+          resp = s3.list_objects_v2(Bucket=bucket, Prefix="images/")
+          old_objs = [{"Key": o["Key"]} for o in resp.get("Contents", [])]
+          if old_objs:
+              s3.delete_objects(Bucket=bucket, Delete={"Objects": old_objs})
+              print(f"Deleted {len(old_objs)} old object(s).")
+          else:
+              print("images/ is already empty.")
 
           # 分片上传，避免单次 PUT 413
           cfg = TransferConfig(
@@ -123,7 +123,7 @@ jobs:
               print(f"Uploading {name} -> s3://{bucket}/{key}")
               s3.upload_file(name, bucket, key, Config=cfg)
 
-          # 生成 7 天有效预签名链接
+          # 生成 7 天预签名链接
           url = s3.generate_presigned_url(
               "get_object",
               Params={"Bucket": bucket, "Key": "images/gbOS86.zip"},
