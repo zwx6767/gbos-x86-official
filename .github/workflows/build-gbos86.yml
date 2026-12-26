@@ -68,7 +68,7 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-      - name: Upload to U3 and generate presigned URL
+      - name: Upload to U3
         working-directory: gbos-x86
         env:
           U3_ACCESS_KEY: ${{ secrets.U3_ACCESS_KEY }}
@@ -77,13 +77,10 @@ jobs:
           U3_REGION: ${{ secrets.U3_REGION }}
           U3_BUCKET: ${{ secrets.U3_BUCKET }}
         run: |
-          python3 -m pip install --break-system-packages --quiet --upgrade --force-reinstall "boto3==1.35.77"
+          python3 -m pip install --break-system-packages --quiet --upgrade boto3 botocore
           python3 - <<'PY'
           import os, boto3
           from botocore.config import Config
-          from boto3.s3.transfer import TransferConfig
-
-          print("boto3 version:", boto3.__version__)
 
           s3 = boto3.client(
               "s3",
@@ -91,32 +88,23 @@ jobs:
               aws_access_key_id=os.environ["U3_ACCESS_KEY"],
               aws_secret_access_key=os.environ["U3_SECRET_KEY"],
               region_name=os.environ["U3_REGION"],
-              config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+              config=Config(
+                  signature_version="s3v4",
+                  s3={"addressing_style": "path"},
+                  request_checksum_calculation="when_required",
+              ),
           )
 
           bucket = os.environ["U3_BUCKET"]
-          cfg = TransferConfig(
-              multipart_threshold=64 * 1024 * 1024,
-              multipart_chunksize=64 * 1024 * 1024,
-          )
 
           for name in ["gbOS86.zip", "gbOS86.zip.sha256"]:
               print(f"Uploading {name} -> s3://{bucket}/images/{name}")
-              s3.upload_file(
-                  name,
-                  bucket,
-                  f"images/{name}",
-                  ExtraArgs={"ACL": "bucket-owner-full-control"},
-                  Config=cfg,
-              )
+              with open(name, "rb") as f:
+                  s3.put_object(
+                      Bucket=bucket,
+                      Key=f"images/{name}",
+                      Body=f,
+                  )
 
-          url = s3.generate_presigned_url(
-              "get_object",
-              Params={"Bucket": bucket, "Key": "images/gbOS86.zip"},
-              ExpiresIn=604800,
-          )
-
-          print("\n=== U3 匿名下载链接（7天内有效） ===")
-          print(url)
-          print("==================================\n")
+          print("Upload complete.")
           PY
