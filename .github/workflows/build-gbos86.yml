@@ -29,9 +29,6 @@ jobs:
           docker-images: true
           swap-storage: true
 
-      - name: Verify disk space
-        run: df -h /
-
       - name: Clone gbos-x86
         run: |
           git clone https://github.com/linuxkid473/gbos-x86.git
@@ -47,20 +44,9 @@ jobs:
           fi
           yes | ./build.sh $ARGS
 
-      - name: List and checksum
-        working-directory: gbos-x86
-        run: |
-          ls -lh dist/
-          IMG=$(ls dist/*.img | head -1)
-          echo "Found image: $IMG"
-          sha256sum "$IMG" > "${IMG}.sha256"
-          ls -lh "$IMG" "${IMG}.sha256"
-
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: gbOS86-USB-Image
-          path: |
-            gbos-x86/dist/*.img
-            gbos-x86/dist/*.img.sha256
-          compression-level: 0
+          name: gbOS86
+          path: gbos-x86/dist/*.img
+          compression-level: 6
