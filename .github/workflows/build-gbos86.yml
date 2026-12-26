@@ -21,7 +21,7 @@ jobs:
       - name: Free disk space
         uses: jlumbroso/free-disk-space@main
         with:
-          tool-cache: true
+          preinstalled-runtimes: true
           android: true
           dotnet: true
           haskell: true
@@ -77,11 +77,13 @@ jobs:
           U3_REGION: ${{ secrets.U3_REGION }}
           U3_BUCKET: ${{ secrets.U3_BUCKET }}
         run: |
-          python3 -m pip install --break-system-packages --quiet boto3
+          python3 -m pip install --break-system-packages --quiet --upgrade --force-reinstall "boto3==1.35.77"
           python3 - <<'PY'
           import os, boto3
           from botocore.config import Config
           from boto3.s3.transfer import TransferConfig
+
+          print("boto3 version:", boto3.__version__)
 
           s3 = boto3.client(
               "s3",
@@ -100,7 +102,13 @@ jobs:
 
           for name in ["gbOS86.zip", "gbOS86.zip.sha256"]:
               print(f"Uploading {name} -> s3://{bucket}/images/{name}")
-              s3.upload_file(name, bucket, f"images/{name}", Config=cfg)
+              s3.upload_file(
+                  name,
+                  bucket,
+                  f"images/{name}",
+                  ExtraArgs={"ACL": "bucket-owner-full-control"},
+                  Config=cfg,
+              )
 
           url = s3.generate_presigned_url(
               "get_object",
