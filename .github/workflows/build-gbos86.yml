@@ -1,0 +1,68 @@
+name: Build gbOS86 USB Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: '构建类型 (looper / standard / auto)'
+        required: true
+        default: 'looper'
+      data_size:
+        description: 'userdata 大小 (GB)，仅 looper 有效'
+        required: false
+        default: '64'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Verify disk space
+        run: df -h /
+
+      - name: Clone gbos-x86
+        run: |
+          git clone https://github.com/linuxkid473/gbos-x86.git
+          cd gbos-x86
+          chmod +x build.sh
+
+      - name: Build image
+        working-directory: gbos-x86
+        run: |
+          ARGS="--${{ inputs.build_type }}"
+          if [ "${{ inputs.build_type }}" = "looper" ]; then
+            ARGS="$ARGS --data-size ${{ inputs.data_size }}"
+          fi
+          ./build.sh $ARGS
+
+      - name: List output
+        working-directory: gbos-x86
+        run: ls -lh dist/
+
+      - name: Compress and split image
+        working-directory: gbos-x86
+        run: |
+          IMG=$(ls dist/*.img | head -1)
+          echo "Found image: $IMG"
+          zstd -T0 -19 "$IMG" -o gbOS86.img.zst
+          split -b 1900M gbOS86.img.zst gbOS86.img.zst.part-
+          ls -lh gbOS86.img.zst.part-*
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gbOS86-USB-Image
+          path: gbos-x86/gbOS86.img.zst.part-*
+          compression-level: 0
