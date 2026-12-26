@@ -47,25 +47,20 @@ jobs:
           fi
           yes | ./build.sh $ARGS
 
-      - name: List output
-        working-directory: gbos-x86
-        run: ls -lh dist/
-
-      - name: Compress, split, checksum
+      - name: List and checksum
         working-directory: gbos-x86
         run: |
+          ls -lh dist/
           IMG=$(ls dist/*.img | head -1)
           echo "Found image: $IMG"
-          zstd -T0 -19 "$IMG" -o gbOS86.img.zst
-          split -b 1900M gbOS86.img.zst gbOS86.img.zst.part-
-          sha256sum gbOS86.img.zst > gbOS86.img.zst.sha256
-          ls -lh gbOS86.img.zst.part-* gbOS86.img.zst.sha256
+          sha256sum "$IMG" > "${IMG}.sha256"
+          ls -lh "$IMG" "${IMG}.sha256"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: gbOS86-USB-Image
           path: |
-            gbos-x86/gbOS86.img.zst.part-*
-            gbos-x86/gbOS86.img.zst.sha256
+            gbos-x86/dist/*.img
+            gbos-x86/dist/*.img.sha256
           compression-level: 0
