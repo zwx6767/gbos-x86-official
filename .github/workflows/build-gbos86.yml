@@ -44,14 +44,25 @@ jobs:
           fi
           yes | ./build.sh $ARGS
 
-      - name: Zip image
+      - name: Zip image and create checksum
         working-directory: gbos-x86
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq zip
-          IMG=$(ls dist/*.img | head -1)
+          IMG=$(ls dist/*.img | head -n 1)
           echo "Zipping: $IMG"
           zip -6 -j gbOS86.zip "$IMG"
-          ls -lh gbOS86.zip
+          sha256sum gbOS86.zip > gbOS86.zip.sha256
+          ls -lh gbOS86.zip gbOS86.zip.sha256
+
+      - name: Upload to GitHub Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gbOS86
+          path: |
+            gbos-x86/gbOS86.zip
+            gbos-x86/gbOS86.zip.sha256
+          retention-days: 7
+          compression-level: 0
 
       - name: Install rclone and boto3
         run: |
@@ -79,7 +90,8 @@ jobs:
           force_path_style = true
           EOF
 
-          rclone copy gbOS86.zip "u3:${U3_BUCKET}/gbos86/" --progress
+          rclone copyto gbOS86.zip "u3:${U3_BUCKET}/gbos86/gbOS86.zip" --progress
+          rclone copyto gbOS86.zip.sha256 "u3:${U3_BUCKET}/gbos86/gbOS86.zip.sha256" --progress
 
           python3 - <<'PY'
           import os, boto3
@@ -98,7 +110,7 @@ jobs:
               Params={"Bucket": os.environ["U3_BUCKET"], "Key": "gbos86/gbOS86.zip"},
               ExpiresIn=604800,
           )
-          print("\n=== 匿名下载链接（7天内有效） ===")
+          print("\n=== U3 匿名下载链接（7天内有效） ===")
           print(url)
           print("==================================\n")
           PY
